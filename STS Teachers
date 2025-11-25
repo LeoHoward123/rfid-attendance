@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RFID Attendance (Google Sheets)</title>
+    
+    <!-- 1. Load Tailwind CSS (Styling) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- 2. Load React and ReactDOM (The Engine) -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- 3. Load Babel (To translate our code for the browser) -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body class="bg-gray-50 text-slate-800 font-sans">
+
+    <div id="root"></div>
+
+    <script type="text/babel">
+        // CONFIGURATION: PASTE YOUR GOOGLE SCRIPT URL HERE
+        const GOOGLE_SCRIPT_URL = "PASTE_YOUR_WEB_APP_URL_HERE"; 
+
+        const { useState, useEffect, useRef } = React;
+        
+        // --- Icons (Lucide) ---
+        // Simple icon component wrapper since we are using CDN
+        const Icon = ({ name, className }) => {
+            useEffect(() => {
+                lucide.createIcons();
+            }, [name]);
+            return <i data-lucide={name} className={className}></i>;
+        };
+
+        function App() {
+            const [view, setView] = useState('login'); // login, dashboard, scanning, history
+            const [user, setUser] = useState(null);
+            
+            const handleLogin = (e) => {
+                e.preventDefault();
+                // Simple Local Login (No Firebase needed for simple sheet entry)
+                const name = e.target.username.value;
+                if(name) {
+                    setUser({ name: name, id: 'T-' + Math.floor(Math.random()*1000) });
+                    setView('dashboard');
+                }
+            };
+
+            const handleLogout = () => {
+                setUser(null);
+                setView('login');
+            };
+
+            return (
+                <div className="min-h-screen">
+                    {/* Header */}
+                    <header className="bg-white shadow-sm border-b border-gray-200">
+                        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
+                            <div className="flex items-center space-x-2">
+                                <Icon name="wifi" className="h-6 w-6 text-blue-600" />
+                                <h1 className="text-xl font-bold text-gray-900">Sheet Attendance</h1>
+                            </div>
+                            <div>
+                                {user && (
+                                    <div className="flex items-center space-x-4">
+                                        <span className="text-sm text-gray-600">Hi, {user.name}</span>
+                                        <button onClick={handleLogout} className="text-sm text-red-600 hover:text-red-800 flex items-center">
+                                            Logout
+                                        </button>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                    </header>
+
+                    {/* Main Content */}
+                    <main className="max-w-7xl mx-auto px-4 py-8">
+                        {view === 'login' && <LoginView onLogin={handleLogin} />}
+                        {view === 'dashboard' && <DashboardView onStart={(details) => setView({ mode: 'scanning', details })} onViewHistory={() => setView('history')} />}
+                        {view.mode === 'scanning' && <ScanningView details={view.details} user={user} onBack={() => setView('dashboard')} />}
+                        {view === 'history' && <HistoryView onBack={() => setView('dashboard')} />}
+                    </main>
+                </div>
+            );
+        }
+
+        // --- 1. Login View ---
+        function LoginView({ onLogin }) {
+            return (
+                <div className="flex justify-center pt-10">
+                    <div className="bg-white p-8 rounded-xl shadow-lg w-full max-w-md border border-gray-100">
+                        <div className="text-center mb-6">
+                            <div className="bg-blue-100 p-4 rounded-full w-16 h-16 flex items-center justify-center mx-auto mb-4">
+                                <Icon name="user-check" className="h-8 w-8 text-blue-600" />
+                            </div>
+                            <h2 className="text-2xl font-bold">Teacher Login</h2>
+                            <p className="text-gray-500">Enter your name to start tracking.</p>
+                        </div>
+                        <form onSubmit={onLogin} className="space-y-4">
+                            <input name="username" type="text" placeholder="Your Name" className="w-full px-4 py-2 border rounded-md" required />
+                            <button type="submit" className="w-full py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700">Enter</button>
+                        </form>
+                    </div>
+                </div>
+            );
+        }
+
+        // --- 2. Dashboard View ---
+        function DashboardView({ onStart, onViewHistory }) {
+            const [data, setData] = useState({ grade: '', subject: '', period: '' });
+
+            const handleSubmit = (e) => {
+                e.preventDefault();
+                onStart(data);
+            };
+
+            return (
+                <div className="max-w-2xl mx-auto">
+                     <div className="flex space-x-2 mb-6">
+                        <button disabled className="px-4 py-2 bg-blue-100 text-blue-700 rounded-md font-medium">New Session</button>
+                        <button onClick={onViewHistory} className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-md">History</button>
+                    </div>
+
+                    <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+                        <div className="p-6 border-b border-gray-200 bg-gray-50">
+                            <h2 className="text-lg font-semibold">Start Attendance Session</h2>
+                        </div>
+                        <form onSubmit={handleSubmit} className="p-6 space-y-6">
+                            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                                <div>
+                                    <label className="block text-sm font-medium mb-1">Grade</label>
+                                    <input required type="text" className="w-full px-3 py-2 border rounded-md" placeholder="e.g. 10A" onChange={e => setData({...data, grade: e.target.value})} />
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-medium mb-1">Subject</label>
+                                    <input required type="text" className="w-full px-3 py-2 border rounded-md" placeholder="e.g. Math" onChange={e => setData({...data, subject: e.target.value})} />
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-medium mb-1">Period</label>
+                                    <input required type="text" className="w-full px-3 py-2 border rounded-md" placeholder="e.g. 1" onChange={e => setData({...data, period: e.target.value})} />
+                                </div>
+                            </div>
+                            <button type="submit" className="w-full py-2 bg-blue-600 text-white font-medium rounded-md hover:bg-blue-700">Start Scanning</button>
+                        </form>
+                    </div>
+                </div>
+            );
+        }
+
+        // --- 3. Scanning View ---
+        function ScanningView({ details, user, onBack }) {
+            const [scans, setScans] = useState([]);
+            const [input, setInput] = useState('');
+            const [saving, setSaving] = useState(false);
+            const inputRef = useRef(null);
+
+            // Auto-focus logic for RFID reader
+            useEffect(() => {
+                const interval = setInterval(() => {
+                    if(inputRef.current) inputRef.current.focus();
+                }, 1000);
+                return () => clearInterval(interval);
+            }, []);
+
+            const handleScan = (e) => {
+                e.preventDefault();
+                const val = input.trim();
+                if(!val) return;
+                
+                if(scans.find(s => s.cardId === val)) {
+                    alert('Card already scanned!');
+                } else {
+                    setScans([{ cardId: val, timestamp: new Date() }, ...scans]);
+                }
+                setInput('');
+            };
+
+            const handleSave = async () => {
+                if(GOOGLE_SCRIPT_URL.includes("PASTE_YOUR")) {
+                    alert("Error: You haven't pasted your Google Script URL in the code yet!");
+                    return;
+                }
+
+                setSaving(true);
+                const payload = {
+                    date: new Date().toLocaleDateString(),
+                    teacherId: user.id,
+                    teacherName: user.name,
+                    ...details,
+                    students: scans
+                };
+
+                try {
+                    // Send to Google Sheets (using no-cors to avoid blocking, though response is opaque)
+                    // Actually, for Google Apps Script Web App, 'text/plain' payload with default fetch works best 
+                    // to follow redirects.
+                    await fetch(GOOGLE_SCRIPT_URL, {
+                        method: "POST",
+                        body: JSON.stringify(payload)
+                    });
+                    
+                    alert("Saved to Google Sheets!");
+                    onBack();
+                } catch(e) {
+                    alert("Error saving: " + e.message);
+                } finally {
+                    setSaving(false);
+                }
+            };
+
+            return (
+                <div className="max-w-4xl mx-auto space-y-6">
+                    <button onClick={onBack} className="text-sm text-gray-500 hover:text-gray-900">&larr; Back to Dashboard</button>
+                    
+                    <div className="grid grid-cols-3 gap-4">
+                        <div className="bg-white p-4 rounded-lg border shadow-sm">
+                            <div className="text-xs text-gray-500 uppercase">Class</div>
+                            <div className="font-bold">{details.grade} • {details.subject}</div>
+                        </div>
+                        <div className="bg-white p-4 rounded-lg border shadow-sm">
+                            <div className="text-xs text-gray-500 uppercase">Count</div>
+                            <div className="font-bold text-3xl text-blue-600">{scans.length}</div>
+                        </div>
+                        <button onClick={handleSave} disabled={saving} className={`rounded-lg font-bold text-white shadow-sm ${saving ? 'bg-gray-400' : 'bg-green-600 hover:bg-green-700'}`}>
+                            {saving ? 'Saving...' : 'Finish & Save'}
+                        </button>
+                    </div>
+
+                    <div className="bg-white rounded-xl shadow-lg border-2 border-green-400 p-8 text-center relative overflow-hidden">
+                        <div className="absolute top-0 right-0 bg-green-500 text-white text-xs px-2 py-1 font-bold">LIVE</div>
+                        <Icon name="wifi" className="h-16 w-16 mx-auto text-green-500 mb-4 animate-pulse" />
+                        <h3 className="text-2xl font-bold">Ready to Scan</h3>
+                        
+                        <form onSubmit={handleScan} className="flex justify-center mt-4">
+                            <input ref={inputRef} value={input} onChange={e => setInput(e.target.value)} 
+                                className="w-64 text-center text-xl font-mono border-b-2 border-gray-300 focus:border-green-500 focus:outline-none" 
+                                placeholder="Scan here..." autoFocus />
+                        </form>
+                    </div>
+
+                    <div className="bg-white rounded-xl border shadow-sm">
+                        <div className="p-4 border-b font-semibold bg-gray-50">Scanned Students</div>
+                        <div className="divide-y">
+                            {scans.map((s, i) => (
+                                <div key={i} className="p-4 flex justify-between items-center">
+                                    <span className="font-mono">{s.cardId}</span>
+                                    <span className="text-sm text-gray-500">{s.timestamp.toLocaleTimeString()}</span>
+                                    <span className="text-green-600 text-sm font-bold">Present</span>
+                                </div>
+                            ))}
+                            {scans.length === 0 && <div className="p-8 text-center text-gray-400">No scans yet.</div>}
+                        </div>
+                    </div>
+                </div>
+            );
+        }
+
+        // --- 4. History View ---
+        function HistoryView({ onBack }) {
+            const [history, setHistory] = useState([]);
+            const [loading, setLoading] = useState(true);
+
+            useEffect(() => {
+                 if(GOOGLE_SCRIPT_URL.includes("PASTE_YOUR")) {
+                    setLoading(false);
+                    return;
+                }
+
+                fetch(GOOGLE_SCRIPT_URL)
+                    .then(res => res.json())
+                    .then(data => {
+                        setHistory(data);
+                        setLoading(false);
+                    })
+                    .catch(err => {
+                        console.error(err);
+                        setLoading(false);
+                    });
+            }, []);
+
+            return (
+                <div className="space-y-6">
+                    <div className="flex items-center space-x-4">
+                        <button onClick={onBack} className="text-sm text-gray-500 hover:text-gray-900">&larr; Back</button>
+                        <h2 className="text-xl font-bold">Attendance History (From Sheets)</h2>
+                    </div>
+
+                    {loading ? <div className="text-center py-10">Loading from Google Sheets...</div> : (
+                        <div className="bg-white rounded-xl border shadow-sm overflow-hidden">
+                            <table className="min-w-full divide-y divide-gray-200">
+                                <thead className="bg-gray-50">
+                                    <tr>
+                                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Date</th>
+                                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Details</th>
+                                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Card ID</th>
+                                        <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Teacher</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-gray-200">
+                                    {history.map((row, i) => (
+                                        <tr key={i}>
+                                            <td className="px-6 py-4 whitespace-nowrap text-sm">{row.date} <span className="text-gray-400">{row.time}</span></td>
+                                            <td className="px-6 py-4 whitespace-nowrap text-sm">{row.grade} • {row.subject}</td>
+                                            <td className="px-6 py-4 whitespace-nowrap text-sm font-mono">{row.cardId}</td>
+                                            <td className="px-6 py-4 whitespace-nowrap text-sm">{row.teacherName}</td>
+                                        </tr>
+                                    ))}
+                                    {history.length === 0 && (
+                                        <tr><td colSpan="4" className="text-center py-8 text-gray-500">No records found on the sheet.</td></tr>
+                                    )}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
